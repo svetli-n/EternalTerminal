@@ -146,7 +146,12 @@ int main(int argc, char** argv) {
          "If set, communicate to etserver on the matching fifo name",
          cxxopts::value<std::string>()->default_value(""))  //
         ("ssh-option", "Options to pass down to `ssh -o`",
-         cxxopts::value<std::vector<std::string>>());
+         cxxopts::value<std::vector<std::string>>())  //
+        ("speak", "Enable text-to-speech for commands (macOS only)",
+         cxxopts::value<bool>()->default_value("true"))  //
+        ("no-speak", "Disable text-to-speech for commands")  //
+        ("speak-mode", "TTS personality mode (robot, cowboy, pirate, british, russian, chinese)",
+         cxxopts::value<string>()->default_value("russian"));
 
     options.parse_positional({"host"});
     auto result = options.parse(argc, argv);
@@ -394,10 +399,17 @@ int main(int argc, char** argv) {
       }
     }
 
+    bool speakEnabled = result["speak"].as<bool>();
+    // Check for --no-speak option to override --speak
+    if (result.count("no-speak")) {
+      speakEnabled = false;
+    }
+    string speakMode = result["speak-mode"].as<string>();
     TerminalClient terminalClient(clientSocket, clientPipeSocket,
                                   socketEndpoint, id, passkey, console,
                                   is_jumphost, tunnel_arg, r_tunnel_arg,
-                                  forwardAgent, sshSocket, keepaliveDuration);
+                                  forwardAgent, sshSocket, keepaliveDuration,
+                                  speakEnabled, speakMode);
     terminalClient.run(
         result.count("command") ? result["command"].as<string>() : "",
         result.count("noexit"));

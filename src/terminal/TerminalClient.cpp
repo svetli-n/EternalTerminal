@@ -5,16 +5,108 @@
 
 namespace et {
 
+// Helper function to get command-specific jokes
+static string getCommandJoke(const string& command) {
+  string cmd = command;
+  // Convert to lowercase for comparison
+  transform(cmd.begin(), cmd.end(), cmd.begin(), ::tolower);
+  
+  // Remove arguments to get base command
+  size_t spacePos = cmd.find(' ');
+  string baseCmd = (spacePos != string::npos) ? cmd.substr(0, spacePos) : cmd;
+  
+  if (baseCmd == "ls") {
+    return "Time to list what's hidden in the shadows, comrade!";
+  } else if (baseCmd == "cd") {
+    return "Changing directories? Like changing one's allegiance!";
+  } else if (baseCmd == "rm") {
+    return "Deleting files? Very destructive, like revolution!";
+  } else if (baseCmd == "cat") {
+    return "Reading file contents? Cat-astrophic data retrieval!";
+  } else if (baseCmd == "pwd") {
+    return "Finding current path? Know where you stand, comrade!";
+  } else if (baseCmd == "ps") {
+    return "Checking processes? Like checking party loyalty!";
+  } else if (baseCmd == "grep") {
+    return "Searching for patterns? Like searching for spies!";
+  } else if (baseCmd == "find") {
+    return "Looking for files? Like looking for truth in system!";
+  } else if (baseCmd == "kill") {
+    return "Terminating process? Very final, like party decision!";
+  } else if (baseCmd == "chmod") {
+    return "Changing permissions? Very authoritarian approach!";
+  } else if (baseCmd == "sudo") {
+    return "Using sudo? Power corrupts, but is necessary!";
+  } else if (baseCmd == "vim" || baseCmd == "vi" || baseCmd == "nano") {
+    return "Editing files? Like editing the manifesto!";
+  } else if (baseCmd == "docker") {
+    return "Working with containers? Like working with party cells!";
+  } else if (baseCmd == "git") {
+    return "Version control? Like controlling the narrative!";
+  }
+  
+  return "";
+}
+
+// Helper function to get personality-based command announcement
+static string getPersonalityCommand(const string& command, const string& mode) {
+  string joke = getCommandJoke(command);
+  
+  if (mode == "cowboy") {
+    string base = "Well howdy partner! " + command;
+    return joke.empty() ? base : base + " " + joke;
+  } else if (mode == "pirate") {
+    string base = "Arr matey! Executin' " + command;
+    return joke.empty() ? base : base + " " + joke;
+  } else if (mode == "british") {
+    string base = "Quite right! Executing " + command;
+    return joke.empty() ? base : base + " " + joke;
+  } else if (mode == "russian") {
+    string base = "Hui hui, executing " + command + " comrade!";
+    return joke.empty() ? base : base + " " + joke;
+  } else if (mode == "chinese") {
+    string base = "好! Executing " + command + "...!";
+    return joke.empty() ? base : base + " " + joke;
+  } else if (mode == "robot") {
+    string base = "Executing command " + command;
+    return joke.empty() ? base : base + " " + joke;
+  } else {
+    string base = "Executing command " + command;
+    return joke.empty() ? base : base + " " + joke;
+  }
+}
+
+// Helper function to safely run TTS on macOS
+static void safeSayCommand(const string& text) {
+#ifdef __APPLE__
+  // Check if say command is available
+  if (system("which say >/dev/null 2>&1") == 0) {
+    string safeText = text;
+    // Escape quotes in text for shell safety
+    size_t pos = 0;
+    while ((pos = safeText.find("\"", pos)) != string::npos) {
+      safeText.replace(pos, 1, "\\\"");
+      pos += 2;
+    }
+    string sayCmd = "say \"" + safeText + "\" >/dev/null 2>&1 &";
+    system(sayCmd.c_str());
+  }
+#endif
+}
+
 TerminalClient::TerminalClient(
     shared_ptr<SocketHandler> _socketHandler,
     shared_ptr<SocketHandler> _pipeSocketHandler,
     const SocketEndpoint& _socketEndpoint, const string& id,
     const string& passkey, shared_ptr<Console> _console, bool jumphost,
     const string& tunnels, const string& reverseTunnels, bool forwardSshAgent,
-    const string& identityAgent, int _keepaliveDuration)
+    const string& identityAgent, int _keepaliveDuration, bool _speakEnabled, const string& _speakMode)
     : console(_console),
       shuttingDown(false),
-      keepaliveDuration(_keepaliveDuration) {
+      keepaliveDuration(_keepaliveDuration),
+      speakEnabled(_speakEnabled),
+      speakMode(_speakMode),
+      currentLine("") {
   portForwardHandler = shared_ptr<PortForwardHandler>(
       new PortForwardHandler(_socketHandler, _pipeSocketHandler));
   InitialPayload payload;
@@ -159,7 +251,13 @@ void TerminalClient::run(const string& command, const bool noexit) {
   bool waitingOnKeepalive = false;
 
   if (command.length()) {
-    LOG(INFO) << "Got command: " << command;
+    LOG(INFO) << "Got command!!: " << command;
+    
+    // Announce command with TTS (macOS only, if available and enabled)
+    if (speakEnabled) {
+      string personalityCommand = getPersonalityCommand(command, speakMode);
+      safeSayCommand(personalityCommand);
+    }
     et::TerminalBuffer tb;
     if (noexit)
       tb.set_buffer(command + "\n");
@@ -250,6 +348,38 @@ void TerminalClient::run(const string& command, const bool noexit) {
               // VLOG(1) << "Sending byte: " << int(b) << " " << char(b) << " "
               // << connection->getWriter()->getSequenceNumber();
               string s(b, rc);
+              
+              // Accumulate input for command detection
+              currentLine += s;
+              
+              // Check if we have a complete command (newline)
+              if (s.find('\n') != string::npos || s.find('\r') != string::npos) {
+                // Extract the command part (before newline)
+                string command = currentLine;
+                size_t newlinePos = command.find_first_of("\n\r");
+                if (newlinePos != string::npos) {
+                  command = command.substr(0, newlinePos);
+                }
+                
+                // Trim whitespace and check if we have a non-empty command
+                if (!command.empty()) {
+                  // Remove trailing whitespace
+                  while (!command.empty() && (command.back() == ' ' || command.back() == '\t')) {
+                    command.pop_back();
+                  }
+                  
+                  // If we have a command and TTS is enabled, announce it
+                  if (!command.empty() && speakEnabled) {
+                    LOG(INFO) << "Got interactive command!!: " << command;
+                    string personalityCommand = getPersonalityCommand(command, speakMode);
+                    safeSayCommand(personalityCommand);
+                  }
+                }
+                
+                // Reset for next command
+                currentLine = "";
+              }
+              
               et::TerminalBuffer tb;
               tb.set_buffer(s);
 

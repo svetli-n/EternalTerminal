@@ -23,7 +23,8 @@ class TerminalClient {
                  const string& passkey, shared_ptr<Console> _console,
                  bool jumphost, const string& tunnels,
                  const string& reverseTunnels, bool forwardSshAgent,
-                 const string& identityAgent, int _keepaliveDuration);
+                 const string& identityAgent, int _keepaliveDuration,
+                 bool _speakEnabled = true, const string& _speakMode = "russian");
   virtual ~TerminalClient();
   void run(const string& command, const bool noexit);
   void shutdown() {
@@ -38,6 +39,9 @@ class TerminalClient {
   bool shuttingDown;
   recursive_mutex shutdownMutex;
   int keepaliveDuration;
+  bool speakEnabled;
+  string speakMode;
+  string currentLine;  // Accumulate user input for command detection
 };
 
 }  // namespace et
